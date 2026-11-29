@@ -136,6 +136,7 @@
         }
 
         },
+        "on-click": "~/.config/ycal/toggle.sh",
         "on-click-right": "pomotroid",
         "actions": {
             "on-click-middle": "mode",

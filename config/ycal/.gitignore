@@ -1,0 +1,6 @@
+credentials.json
+token.json
+client_secret*.json
+cache*.json
+*.pid
+__pycache__/

@@ -125,6 +125,18 @@
 |`v`|Begin selection (copy mode)|
 |`y`|Copy selection (copy mode)|
 
+### calendar (ycal)
+Google Calendar and Tasks popup on the Waybar clock, based on [waybar-ycal](https://github.com/yagybaba/waybar-ycal) (MIT).
+| | |
+|---|---|
+|`Click clock`|Toggle calendar|
+|`Esc` or click outside|Close|
+
+```
+bash ~/wayland/config/ycal/install.sh    # install or update ~/.config/ycal
+```
+Needs a Google OAuth desktop client with Calendar and Tasks APIs enabled at `~/.config/waybar-ycal/credentials.json`, then `Sign in` in the popup.
+
 ### editor 
 - [helix](config/helix/README.md)
 - [nvim](config/nvim/README.md)

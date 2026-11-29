@@ -1,12 +1,12 @@
-output * bg /home/user/wayland/walls/nasa.png fill
+output * bg /home/user/wayland/walls/gradient.jpg fill
 set $super Mod4
 set $alt Mod1
 
-# #swafx
-# default_border pixel 2
-# default_floating_border pixel 2
-# corner_radius 6
-# animation_duration_ms 250
+#swafx
+default_border pixel 2
+default_floating_border pixel 2
+corner_radius 6
+animation_duration_ms 250
 
 font pango:MartianMono NFM Cond Med 10
 floating_modifier $super
@@ -22,7 +22,7 @@ exec ~/wayland/scripts/swaygg.sh
 
 bindsym --to-code $super+t exec kitty 
 bindsym --to-code $super+w exec ~/wayland/scripts/swaywall.sh 
-bindsym --to-code $super+b exec chromium
+bindsym --to-code $super+b exec helium-browser
 bindsym --to-code $super+f exec nautilus
 bindsym --to-code $super+Shift+g exec obsidian
 bindsym --to-code $super+Shift+p exec hyprpicker -a
@@ -149,7 +149,7 @@ for_window [app_id="easygamma"] floating enable, move position 1424 1
 for_window [app_id="swayimg"] floating enable
 for_window [app_id="org.pulseaudio.pavucontrol"] floating enable, resize set 430 486, move position 1475 1
 for_window [app_id="chrome-nngceckbapebfimnlniiiahkandclblb-Default"] floating enable, move position 1425 1
-
+for_window [title="^Bitwarden$"] floating enable, move position 1425 1
 
 bindgesture swipe:right workspace prev
 bindgesture swipe:left workspace next
