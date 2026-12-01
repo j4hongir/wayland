@@ -64,4 +64,4 @@ choice=$(cut -f1 "$cache" |
 [[ -z "$choice" ]] && exit 0
 
 id=$(awk -F'\t' -v c="$choice" '$1 == c { print $2; exit }' "$cache")
-[[ -n "$id" ]] && swaymsg -q exec "gtk-launch '${id%.desktop}'"
+[[ -n "$id" ]] && swaymsg -q exec "gtk-launch '$id'"
