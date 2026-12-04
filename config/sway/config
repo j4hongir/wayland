@@ -110,7 +110,9 @@ gaps outer 2
 
 bindsym --to-code $super+Shift+v exec  ~/wayland/scripts/clip.sh
 bindsym --to-code $super+o exec ~/wayland/scripts/launcher.sh
-bindsym --to-code super+Shift+w exec ~/wayland/scripts/screen.sh
+bindsym --to-code $super+Shift+w exec ~/wayland/scripts/screen.sh
+bindsym --to-code --no-repeat Print exec ~/wayland/scripts/screen.sh --window
+bindsym --to-code --no-repeat Shift+Print exec ~/wayland/scripts/screen.sh --full
 exec --no-startup-id waybar > /dev/null 2>&1
 exec --no-startup-id wl-paste -t image/png -w cliphist store  
 exec --no-startup-id wl-paste -t text/plain -w cliphist store

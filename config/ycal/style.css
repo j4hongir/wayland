@@ -1,0 +1,49 @@
+window.ycal-shield, window.ycal-popup {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+window.ycal-shield { background-color: rgba(0, 0, 0, 0.01); }
+.ycal-card {
+    font-family: "MartianMono NFP Cond", monospace;
+    font-size: 16px;
+    font-weight: 500;
+    color: #ebdbb2;
+    background: #282828;
+    border: 1px solid #504945;
+    border-radius: 12px;
+    padding: 12px;
+}
+.ycal-card label { color: inherit; text-shadow: none; }
+.ycal-card button {
+    background: transparent;
+    color: inherit;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    box-shadow: none;
+    min-height: 0;
+    min-width: 0;
+    padding: 2px 6px;
+}
+.ycal-card button:hover, .ycal-card button:active { background: #3c3836; }
+.ycal-card button:focus-visible { outline: 1px solid #d5c4a1; }
+.ycal-card button:disabled { opacity: 0.5; }
+.ycal-month, .ycal-heading, .ycal-title { font-weight: 800; }
+.ycal-card .ycal-day { min-width: 32px; min-height: 30px; padding: 0; }
+.ycal-card .ycal-selected { background: #443e34; }
+.ycal-card .ycal-today { color: #fabd2f; font-weight: 800; }
+.ycal-card .ycal-other { opacity: 0.45; }
+.ycal-card .ycal-weekday, .ycal-card .ycal-time, .ycal-card .ycal-status,
+.ycal-card .ycal-dim, .ycal-card .ycal-key, .ycal-card .ycal-small,
+.ycal-card .ycal-btn, .ycal-card .ycal-done-title { color: #bdae93; }
+.ycal-weekday, .ycal-time, .ycal-status, .ycal-key, .ycal-small, .ycal-btn { font-size: 14px; }
+.ycal-card .ycal-key { margin-top: 6px; }
+.ycal-card .ycal-warn, .ycal-card .ycal-error, .ycal-card .ycal-link { color: #fabd2f; }
+.ycal-sep { min-width: 1px; background: #504945; margin: 0 12px; }
+.ycal-dot, .ycal-mark { border-radius: 3px; }
+.ycal-event { background: #d5c4a1; }
+.ycal-task { background: #d79921; }
+.ycal-done { background: #7c6f64; }
+.ycal-card .ycal-check { min-width: 22px; min-height: 22px; padding: 0; border-color: #7c6f64; }
+.ycal-card .ycal-check label { color: transparent; font-size: 12px; }
+.ycal-card .ycal-check:hover label, .ycal-card .ycal-checked label { color: #fabd2f; }

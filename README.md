@@ -21,7 +21,9 @@
 | `Super + W`                                | Change wallpaper                     |
 | `Super + Shift + P`                        | Color picker                         |
 | `Super + Shift + V`                        | Clipboard (history)                  |
-| `Super + Shift + W`                        | Screenshot                           |
+| `PrintScreen`                              | Click a window to capture it (Esc cancels) |
+| `Shift + PrintScreen`                      | Capture the whole desktop            |
+| `Super + Shift + W`                        | Select a rectangular area            |
 | `Super + X`                                | Close window                         |
 | `Super + E`                                | Float / tile                         |
 | `Super + Shift + F`                        | Fullscreen                           |
@@ -61,6 +63,10 @@
 | `Power button`                             | System menu                          |
 | `Super + Backspace`                        | Reload config (Sway only)            |
 
+
+Local Recall (`Super + Shift + Q`) searches the full OCR text of saved screenshots as you type. It matches literal phrases, ignoring case and differences in whitespace (including line breaks). No fuzzy matches, filename matches, or results for an empty query. Use ↑/↓ then Enter to open the PNG and copy its OCR text; Esc closes. For terminal use: `scripts/ssearch.sh --search 'your phrase'`. Use `scripts/ssearch.sh --index` to generate missing text files.
+
+Screenshots are copied to the clipboard and saved as PNGs in `~/Pictures/screens/` (override with `SCREENSHOT_DIR`). Window selection uses Sway toplevel IDs and requires `grim -T` support.
 
 ### shell (zsh)
 |            |                                     |

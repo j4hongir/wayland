@@ -1,9 +1,3 @@
-"""Google Calendar and Tasks sync, cache and date logic for ycal.
-
-Everything coming from Google is untrusted: the UI renders it with
-set_text only, and links are opened only after safe_url().
-"""
-
 import datetime as dt
 import html
 import json
@@ -37,7 +31,6 @@ def short_path(path):
 
 
 class SyncError(Exception):
-    """kind: reauth, auth, network, api or other."""
 
     def __init__(self, kind, message):
         super().__init__(message)
@@ -53,24 +46,22 @@ def classify_error(exc):
         return exc
     name = type(exc).__name__
     if "invalid_grant" in str(exc):
-        return SyncError("reauth", "Google access expired or was revoked.")
+        return SyncError("reauth", "google access expired or was revoked.")
     status = getattr(getattr(exc, "resp", None), "status", None) or getattr(exc, "status_code", None)
     try:
         status = int(status) if status is not None else None
     except (TypeError, ValueError):
         status = None
     if status == 401:
-        return SyncError("reauth", "Google rejected the token.")
+        return SyncError("reauth", "google rejected the token.")
     if status == 403:
-        return SyncError("api", "Access denied. Check that Calendar and Tasks APIs are enabled.")
+        return SyncError("api", "access denied. check that calendar and tasks apis are enabled.")
     if status is not None:
-        return SyncError("api", f"Google API error {status}.")
+        return SyncError("api", f"google api error {status}.")
     if name in ("TransportError", "ServerNotFoundError", "ConnectionError", "Timeout") or isinstance(exc, OSError):
-        return SyncError("network", "Cannot reach Google.")
-    return SyncError("other", f"{name}: {str(exc)[:160]}")
+        return SyncError("network", "cannot reach google.")
+    return SyncError("other", "sync failed")
 
-
-# files
 
 def ensure_private_dirs():
     for d in (CONFIG_DIR, CACHE_DIR):
@@ -120,8 +111,6 @@ def load_cache(path=None):
 def save_cache(cache, path=None):
     write_private(path or CACHE_FILE, json.dumps(cache, ensure_ascii=False))
 
-
-# html and links
 
 _BLOCK_TAGS = {"p", "div", "tr", "table", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6",
                "blockquote", "pre", "section", "article", "header", "footer"}
@@ -185,7 +174,6 @@ class _TextExtractor(HTMLParser):
 
 
 def html_to_text(value):
-    """Google descriptions are often HTML: strip tags, keep link targets."""
     if not value:
         return ""
     if _HTML_HINT.search(value):
@@ -214,7 +202,6 @@ def find_urls(text, limit=8):
 
 
 def safe_url(url):
-    """Return url if it is a plain http(s) URL, else None."""
     if not isinstance(url, str):
         return None
     url = url.strip()
@@ -238,18 +225,14 @@ def open_url(url):
     return True
 
 
-# dates
-
-MONTHS = ["January", "February", "March", "April", "May", "June",
-          "July", "August", "September", "October", "November", "December"]
-MONTHS_SHORT = [m[:3] for m in MONTHS]
-WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
-WEEKDAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-WEEKDAYS_FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+MONTHS = "january february march april may june july august september october november december".split()
+MONTHS_SHORT = [name[:3] for name in MONTHS]
+WEEKDAYS_FULL = "monday tuesday wednesday thursday friday saturday sunday".split()
+WEEKDAYS_SHORT = [name[:3] for name in WEEKDAYS_FULL]
+WEEKDAYS = [name[:2] for name in WEEKDAYS_FULL]
 
 
 def parse_dt(value, tz=None):
-    """RFC 3339 string to an aware datetime in tz (None means the local zone)."""
     d = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
     if d.tzinfo is None:
         d = d.replace(tzinfo=tz) if tz else d.astimezone()
@@ -261,10 +244,9 @@ def _is_midnight(d):
 
 
 def event_span(ev, tz=None):
-    """First and last local day of an event, both inclusive."""
     if ev.get("all_day"):
         first = dt.date.fromisoformat(ev["start"])
-        last = dt.date.fromisoformat(ev["end"]) - dt.timedelta(days=1)  # Google end date is exclusive
+        last = dt.date.fromisoformat(ev["end"]) - dt.timedelta(days=1)
     else:
         s, e = parse_dt(ev["start"], tz), parse_dt(ev["end"], tz)
         first, last = s.date(), e.date()
@@ -298,7 +280,6 @@ def time_label(ev, day, tz=None):
 
 
 def day_sort_key(item, day, tz=None):
-    """Tasks first, then all-day events, then timed events by start."""
     data = item["data"]
     title = data.get("title", "")
     if item["kind"] == "task":
@@ -349,8 +330,6 @@ def format_when(ev, tz=None):
         return f"{fmt_date(first)}, {s:%H:%M} - {_end_text(s, e)} ({zone})"
     return f"{fmt_date(s.date())} {s:%H:%M} - {fmt_date(e.date())} {e:%H:%M} ({zone})"
 
-
-# google objects
 
 _RSVP = {"accepted": "accepted", "declined": "declined", "tentative": "maybe", "needsAction": "no reply"}
 
@@ -404,14 +383,12 @@ def normalize_task(task, tasklist):
         "list": _str(tasklist.get("title"), 200),
         "title": _str(task.get("title"), 500) or "(no title)",
         "notes": _str(task.get("notes")),
-        "due": due[:10],  # Tasks API stores a date only; the time part is always 00:00Z
+        "due": due[:10],
         "done": task.get("status") == "completed",
         "completed": _str(task.get("completed"), 40),
         "link": safe_url(task.get("webViewLink")) or "",
     }
 
-
-# google api
 
 def fetch_all(method, **kwargs):
     items, token = [], None
@@ -422,25 +399,24 @@ def fetch_all(method, **kwargs):
         token = resp.get("nextPageToken")
         if not token:
             return items
-    raise SyncError("api", "Too many result pages.")
+    raise SyncError("api", "too many result pages.")
 
 
 def get_credentials():
-    """Load and refresh the stored token. Never opens a browser."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
 
     if not os.path.exists(CREDENTIALS_FILE):
-        raise SyncError("auth", f"Missing {short_path(CREDENTIALS_FILE)}")
+        raise SyncError("auth", f"missing {short_path(CREDENTIALS_FILE)}")
     if not os.path.exists(TOKEN_FILE):
-        raise SyncError("auth", "Not signed in.")
+        raise SyncError("auth", "not signed in.")
     try:
         creds = Credentials.from_authorized_user_file(TOKEN_FILE, SCOPES)
     except (ValueError, KeyError, OSError):
-        raise SyncError("reauth", "Stored token is unreadable.")
+        raise SyncError("reauth", "stored token is unreadable.")
     if not creds.valid:
         if not creds.refresh_token:
-            raise SyncError("reauth", "Stored token cannot be refreshed.")
+            raise SyncError("reauth", "stored token cannot be refreshed.")
         try:
             creds.refresh(Request())
         except Exception as exc:
@@ -453,11 +429,11 @@ def login(timeout=300):
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     if not os.path.exists(CREDENTIALS_FILE):
-        raise SyncError("auth", f"Missing {short_path(CREDENTIALS_FILE)}")
+        raise SyncError("auth", f"missing {short_path(CREDENTIALS_FILE)}")
     flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, SCOPES)
     creds = flow.run_local_server(port=0, open_browser=True, timeout_seconds=timeout)
     if creds is None:
-        raise SyncError("auth", "Sign-in timed out.")
+        raise SyncError("auth", "sign-in timed out.")
     write_private(TOKEN_FILE, creds.to_json())
     return creds
 
@@ -469,7 +445,6 @@ def build_services(creds):
 
 
 def _fetch_each(parents, list_items, label, warnings):
-    """Run list_items(parent) for every parent; per-parent API errors become warnings."""
     for parent in parents:
         try:
             yield parent, list_items(parent)
@@ -488,16 +463,16 @@ def fetch(cal_service, tasks_service, today=None):
 
     calendars = [c for c in fetch_all(cal_service.calendarList().list, maxResults=250)
                  if not c.get("hidden") and not c.get("deleted")]
-    list_events = lambda cal: fetch_all(cal_service.events().list, calendarId=cal["id"],  # noqa: E731
+    list_events = lambda cal: fetch_all(cal_service.events().list, calendarId=cal["id"],
                                         timeMin=time_min, timeMax=time_max, singleEvents=True, maxResults=2500)
-    for cal, items in _fetch_each(calendars, list_events, "Calendar", warnings):
+    for cal, items in _fetch_each(calendars, list_events, "calendar", warnings):
         events.extend(ev for item in items if item.get("status") != "cancelled"
                       if (ev := normalize_event(item, cal)))
 
     tasklists = fetch_all(tasks_service.tasklists().list, maxResults=100)
-    list_tasks = lambda tl: fetch_all(tasks_service.tasks().list, tasklist=tl["id"],  # noqa: E731
+    list_tasks = lambda tl: fetch_all(tasks_service.tasks().list, tasklist=tl["id"],
                                       showCompleted=True, showHidden=True, maxResults=100)
-    for tl, items in _fetch_each(tasklists, list_tasks, "Task list", warnings):
+    for tl, items in _fetch_each(tasklists, list_tasks, "task list", warnings):
         tasks.extend(t for item in items if (t := normalize_task(item, tl)))
 
     cache = empty_cache()
@@ -507,7 +482,6 @@ def fetch(cal_service, tasks_service, today=None):
 
 
 def run_sync(services_factory=None, cache_path=None):
-    """Sync and write the cache. On failure keep the previous data and record the error."""
     try:
         cal, tasks = services_factory() if services_factory else build_services(get_credentials())
         cache = fetch(cal, tasks)
@@ -518,7 +492,7 @@ def run_sync(services_factory=None, cache_path=None):
     try:
         save_cache(cache, cache_path)
     except OSError as exc:
-        cache["error"] = {"kind": "other", "message": f"Cannot write cache: {exc.strerror}"}
+        cache["error"] = {"kind": "other", "message": f"cannot write cache: {exc.strerror}"}
     return cache
 
 

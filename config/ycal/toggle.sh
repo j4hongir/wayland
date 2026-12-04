@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Show or hide the ycal popup, starting the daemon if needed.
 set -u
 
 dir="$(dirname "$(readlink -f "$0")")"
@@ -9,7 +8,6 @@ running_pid() {
     local pid
     pid=$(cat "$pid_file" 2>/dev/null) || return 1
     [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null || return 1
-    # guard against a reused pid
     tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'popup\.py' || return 1
     echo "$pid"
 }

@@ -1,22 +1,15 @@
 #!/usr/bin/env python3
-"""ycal: Google Calendar and Tasks popup for Sway and Waybar.
 
-Runs as a daemon (ycal.service). toggle.sh sends SIGUSR1 to show or hide it.
-"""
-
+import argparse
+import calendar
+import datetime as dt
 import os
+import signal
 import sys
+import threading
+from ctypes import CDLL
+from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-
-import argparse  # noqa: E402
-import calendar  # noqa: E402
-import datetime as dt  # noqa: E402
-import signal  # noqa: E402
-import threading  # noqa: E402
-from ctypes import CDLL  # noqa: E402
-
-# gtk4-layer-shell must be loaded before libwayland-client, i.e. before Gtk.
 for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     try:
         CDLL(_lib)
@@ -24,25 +17,24 @@ for _lib in ("libgtk4-layer-shell.so.0", "libgtk4-layer-shell.so"):
     except OSError:
         pass
 
-import gi  # noqa: E402
+import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gtk4LayerShell", "1.0")
-from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Gtk4LayerShell, Pango
 
 try:
     gi.require_version("GLibUnix", "2.0")
-    from gi.repository import GLibUnix  # noqa: E402
+    from gi.repository import GLibUnix
     _signal_add = GLibUnix.signal_add
 except (ValueError, ImportError):
     _signal_add = GLib.unix_signal_add
 
-import gcal  # noqa: E402
-import theme  # noqa: E402
+import gcal
 
 SYNC_INTERVAL_SEC = 15 * 60
-PANEL_W, PANEL_H = 300, 330
+PANEL_W, PANEL_H = 340, 320
 PID_FILE = os.path.join(gcal.CACHE_DIR, "ycal.pid")
 
 ICON_PREV, ICON_NEXT = "\uf053", "\uf054"
@@ -50,7 +42,6 @@ ICON_TODAY, ICON_SYNC, ICON_CHECK = "\uf133", "\uf021", "\uf00c"
 
 
 def label(text="", *classes, xalign=0.0, wrap=False, ellipsize=False, selectable=False, hexpand=False):
-    """Plain-text label. Never uses Pango markup."""
     lbl = Gtk.Label()
     lbl.set_use_markup(False)
     lbl.set_text(text)
@@ -77,6 +68,7 @@ def button(text, *classes, tooltip=None, on_click=None):
         btn.add_css_class(c)
     if tooltip:
         btn.set_tooltip_text(tooltip)
+        btn.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
     if on_click:
         btn.connect("clicked", lambda *_: on_click())
     return btn
@@ -96,21 +88,17 @@ def clear(box):
 
 
 def init_layer(win, cls, layer, keyboard):
-    # GTK adds .background to every window and user themes paint it opaque.
     win.remove_css_class("background")
     win.add_css_class(cls)
     win.set_decorated(False)
     Gtk4LayerShell.init_for_window(win)
     Gtk4LayerShell.set_namespace(win, cls)
     Gtk4LayerShell.set_layer(win, layer)
-    # 0 keeps the window out of Waybar's exclusive zone, so the bar stays clickable.
     Gtk4LayerShell.set_exclusive_zone(win, 0)
     Gtk4LayerShell.set_keyboard_mode(win, keyboard)
 
 
 class Shield(Gtk.Window):
-    """Transparent full-screen layer that closes the popup on an outside click."""
-
     def __init__(self, app, on_click):
         super().__init__(application=app)
         init_layer(self, "ycal-shield", Gtk4LayerShell.Layer.TOP, Gtk4LayerShell.KeyboardMode.NONE)
@@ -126,18 +114,17 @@ class Shield(Gtk.Window):
 
 class Popup(Gtk.ApplicationWindow):
     def __init__(self, app):
-        super().__init__(application=app)
+        super().__init__(application=app, title="calendar")
         self.today = dt.date.today()
         self.year, self.month = self.today.year, self.today.month
         self.selected = self.today
         self.cache = gcal.empty_cache()
         self.by_day = {}
-        self._sync_lock = threading.Lock()
+        self._syncing = False
         self._day_buttons = {}
         self._detail_item = None
         self.shield = Shield(app, self.hide_popup)
 
-        # Exclusive keyboard so Esc works without clicking first; released when hidden.
         init_layer(self, "ycal-popup", Gtk4LayerShell.Layer.OVERLAY, Gtk4LayerShell.KeyboardMode.EXCLUSIVE)
         Gtk4LayerShell.set_anchor(self, Gtk4LayerShell.Edge.TOP, True)
         Gtk4LayerShell.set_margin(self, Gtk4LayerShell.Edge.TOP, 4)
@@ -151,46 +138,50 @@ class Popup(Gtk.ApplicationWindow):
         self._build()
         self.load()
 
-    # data
 
     def load(self):
         self.cache = gcal.load_cache()
         self.by_day = gcal.index_by_day(self.cache)
 
     def sync(self):
-        if not self._sync_lock.acquire(blocking=False):
+        if self._syncing:
             return
-        self._set_busy(True)
+        self._syncing = True
+        self.sync_btn.set_sensitive(False)
 
         def work():
             try:
                 cache = gcal.run_sync()
-            finally:
-                self._sync_lock.release()
-            GLib.idle_add(self._after_sync, cache)
+            except Exception as exc:
+                GLib.idle_add(self._after_sync, None, gcal.classify_error(exc))
+            else:
+                GLib.idle_add(self._after_sync, cache, None)
 
         threading.Thread(target=work, daemon=True).start()
 
-    def _after_sync(self, cache):
+    def _after_sync(self, cache, error):
+        self._syncing = False
+        self.sync_btn.set_sensitive(True)
+        if error is not None:
+            self.cache["error"] = error.as_dict()
+            self._render_status()
+            return False
         self.cache = cache
         self.by_day = gcal.index_by_day(cache)
-        self._set_busy(False)
         if self.get_visible():
             self.render()
         return False
 
     def _in_background(self, job, done):
-        """Run job() in a thread, then done(error_or_None) on the main loop."""
         def work():
             try:
                 job()
                 err = None
             except Exception as exc:
                 err = gcal.classify_error(exc)
-            GLib.idle_add(lambda: done(err) and False)
+            GLib.idle_add(done, err)
         threading.Thread(target=work, daemon=True).start()
 
-    # visibility
 
     def toggle(self):
         if self.get_visible():
@@ -204,7 +195,7 @@ class Popup(Gtk.ApplicationWindow):
         self.year, self.month = self.today.year, self.today.month
         self.selected = self.today
         self.load()
-        self.stack.set_visible_child_name("day")
+        self.show_day_page()
         self.render()
         self.shield.present()
         self.present()
@@ -223,7 +214,6 @@ class Popup(Gtk.ApplicationWindow):
         if gcal.open_url(url):
             self.hide_popup()
 
-    # layout
 
     def _build(self):
         card = Gtk.Box()
@@ -231,16 +221,16 @@ class Popup(Gtk.ApplicationWindow):
         self.set_child(card)
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        left.set_size_request(224, -1)
+        left.set_size_request(270, -1)
         card.append(left)
 
         head = Gtk.Box(spacing=2)
-        head.append(button(ICON_PREV, "ycal-icon", tooltip="Previous month", on_click=lambda: self.navigate(-1)))
+        head.append(button(ICON_PREV, "ycal-icon", tooltip="previous month", on_click=lambda: self.navigate(-1)))
         self.month_label = label("", "ycal-month", xalign=0.5, hexpand=True)
         head.append(self.month_label)
-        head.append(button(ICON_NEXT, "ycal-icon", tooltip="Next month", on_click=lambda: self.navigate(1)))
-        head.append(button(ICON_TODAY, "ycal-icon", tooltip="Today", on_click=self.go_today))
-        self.sync_btn = button(ICON_SYNC, "ycal-icon", tooltip="Sync", on_click=self.sync)
+        head.append(button(ICON_NEXT, "ycal-icon", tooltip="next month", on_click=lambda: self.navigate(1)))
+        head.append(button(ICON_TODAY, "ycal-icon", tooltip="today", on_click=self.go_today))
+        self.sync_btn = button(ICON_SYNC, "ycal-icon", tooltip="sync", on_click=self.sync)
         head.append(self.sync_btn)
         left.append(head)
 
@@ -259,8 +249,7 @@ class Popup(Gtk.ApplicationWindow):
         sep.add_css_class("ycal-sep")
         card.append(sep)
 
-        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=100,
-                               hhomogeneous=True, vhomogeneous=True)
+        self.stack = Gtk.Stack()
         self.stack.set_size_request(PANEL_W, PANEL_H)
         card.append(self.stack)
 
@@ -270,34 +259,33 @@ class Popup(Gtk.ApplicationWindow):
         self.day_scroll, self.day_list = self._scroll_box(spacing=1)
         day.append(self.day_scroll)
         foot = Gtk.Box(spacing=6)
-        foot.append(button("New event", "ycal-btn", on_click=self._add_event))
-        foot.append(button("Open day", "ycal-btn", on_click=self._open_day))
+        foot.append(button("new event", "ycal-btn", on_click=self._add_event))
+        foot.append(button("open day", "ycal-btn", on_click=self._open_day))
         day.append(foot)
         self.stack.add_named(day, "day")
 
         det = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         top = Gtk.Box()
-        top.append(button("Back", "ycal-btn", on_click=self.show_day_page))
+        top.append(button("back", "ycal-btn", on_click=self.show_day_page))
         det.append(top)
         self.detail_scroll, self.detail_box = self._scroll_box(spacing=2)
         det.append(self.detail_scroll)
         self.stack.add_named(det, "detail")
 
         provider = Gtk.CssProvider()
-        provider.load_from_string(theme.build_css())
-        # Above USER priority so ~/.config/gtk-4.0/gtk.css cannot override ycal.
+        provider.load_from_path(str(Path(__file__).with_name("style.css")))
         Gtk.StyleContext.add_provider_for_display(
             Gdk.Display.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_USER + 1)
 
     def _scroll_box(self, spacing):
         scroll = Gtk.ScrolledWindow(vexpand=True)
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_margin_end(12)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
-        box.set_margin_end(6)
+        box.set_margin_end(8)
         scroll.set_child(box)
         return scroll, box
 
-    # month
 
     def render(self):
         self.month_label.set_text(f"{gcal.MONTHS[self.month - 1]} {self.year}")
@@ -309,16 +297,9 @@ class Popup(Gtk.ApplicationWindow):
         clear(self.grid)
         self._day_buttons = {}
         for col, name in enumerate(gcal.WEEKDAYS):
-            lbl = label(name, "ycal-weekday", xalign=0.5)
-            if col >= 5:
-                lbl.add_css_class("ycal-weekend")
-            self.grid.attach(lbl, col, 0, 1, 1)
+            self.grid.attach(label(name, "ycal-weekday", xalign=0.5), col, 0, 1, 1)
 
-        first = dt.date(self.year, self.month, 1)
-        start = first - dt.timedelta(days=first.weekday())
-        weeks = -(-(first.weekday() + calendar.monthrange(self.year, self.month)[1]) // 7)
-        for i in range(weeks * 7):
-            date = start + dt.timedelta(days=i)
+        for i, date in enumerate(calendar.Calendar().itermonthdates(self.year, self.month)):
             items = self.by_day.get(date, [])
             has_event = any(it["kind"] == "event" for it in items)
             has_task = any(it["kind"] == "task" and not it["data"].get("done") for it in items)
@@ -337,7 +318,7 @@ class Popup(Gtk.ApplicationWindow):
 
             btn = Gtk.Button(child=overlay, focus_on_click=False)
             btn.add_css_class("ycal-day")
-            for cond, cls in ((date.month != self.month, "ycal-other"), (date.weekday() >= 5, "ycal-weekend"),
+            for cond, cls in ((date.month != self.month, "ycal-other"),
                               (date == self.today, "ycal-today"), (date == self.selected, "ycal-selected")):
                 if cond:
                     btn.add_css_class(cls)
@@ -371,7 +352,6 @@ class Popup(Gtk.ApplicationWindow):
         self.render()
         self.show_day_page()
 
-    # day list
 
     def show_day_page(self):
         self._detail_item = None
@@ -379,12 +359,12 @@ class Popup(Gtk.ApplicationWindow):
 
     def _render_day(self):
         d = self.selected
-        name = "Today" if d == self.today else gcal.WEEKDAYS_FULL[d.weekday()]
-        self.day_heading.set_text(f"{name}, {d.day} {gcal.MONTHS_SHORT[d.month - 1]} {d.year}")
+        name = "today" if d == self.today else gcal.WEEKDAYS_FULL[d.weekday()]
+        self.day_heading.set_text(f"{name}, {d.day} {gcal.MONTHS_SHORT[d.month - 1]}")
         clear(self.day_list)
         items = self.by_day.get(d, [])
         if not items:
-            self.day_list.append(label("No events", "ycal-dim"))
+            self.day_list.append(label("nothing scheduled", "ycal-dim"))
         for it in items:
             self.day_list.append(self._event_row(it["data"], d) if it["kind"] == "event"
                                  else self._task_row(it["data"]))
@@ -410,21 +390,23 @@ class Popup(Gtk.ApplicationWindow):
         done = task.get("done")
         btn = self._row_button("ycal-done" if done else "ycal-task", "task", task["title"], dim=done)
         btn.connect("clicked", lambda *_: self.show_task(task))
-        row = Gtk.Box(spacing=4)
+        row = Gtk.Box(spacing=10)
         row.append(btn)
-        row.append(self._check_button(task))
+        check = self._check_button(task)
+        check.set_margin_start(4)
+        check.set_margin_end(4)
+        row.append(check)
         return row
 
     def _check_button(self, task):
         done = task.get("done")
-        chk = button(ICON_CHECK, "ycal-check", tooltip="Mark as not done" if done else "Mark as done")
+        chk = button(ICON_CHECK, "ycal-check", tooltip="mark as not done" if done else "mark as done")
         chk.set_valign(Gtk.Align.CENTER)
         if done:
             chk.add_css_class("ycal-checked")
         chk.connect("clicked", lambda b: self.toggle_task(task, b))
         return chk
 
-    # details
 
     def _field(self, key, value, selectable=False):
         if value:
@@ -454,16 +436,16 @@ class Popup(Gtk.ApplicationWindow):
 
     def show_event(self, ev):
         self._start_detail(ev)
-        self._field("Time", gcal.format_when(ev))
-        self._field("Calendar", ev.get("calendar"))
-        self._field("Location", ev.get("location"), selectable=True)
+        self._field("time", gcal.format_when(ev))
+        self._field("calendar", ev.get("calendar"))
+        self._field("location", ev.get("location"), selectable=True)
         if ev.get("meet_url"):
-            self.detail_box.append(label("Meeting", "ycal-key"))
+            self.detail_box.append(label("meeting", "ycal-key"))
             self._link(ev["meet_url"], ev["meet_url"])
-        self._field("Description", ev.get("description"), selectable=True)
+        self._field("description", ev.get("description"), selectable=True)
         urls = [u for u in gcal.find_urls(ev.get("description")) if u != ev.get("meet_url")]
         if urls:
-            self.detail_box.append(label("Links", "ycal-key"))
+            self.detail_box.append(label("links", "ycal-key"))
             for u in urls:
                 self._link(u, u)
         guests = ev.get("attendees") or []
@@ -474,11 +456,11 @@ class Popup(Gtk.ApplicationWindow):
                 notes = [n for n in ("organizer" if a.get("organizer") else "",
                                      "optional" if a.get("optional") else "", a.get("status")) if n]
                 lines.append(", ".join([who] + notes))
-            self._field(f"Guests ({len(guests)})", "\n".join(lines), selectable=True)
+            self._field(f"guests ({len(guests)})", "\n".join(lines), selectable=True)
         else:
-            self._field("Organizer", ev.get("organizer"))
+            self._field("organizer", ev.get("organizer"))
         if ev.get("html_link"):
-            self._footer_button("Open in Google Calendar", lambda: self.open_link(ev["html_link"]))
+            self._footer_button("open in google calendar", lambda: self.open_link(ev["html_link"]))
 
     def show_task(self, task):
         self._start_detail(task)
@@ -486,29 +468,26 @@ class Popup(Gtk.ApplicationWindow):
             due = gcal.fmt_date(dt.date.fromisoformat(task["due"]))
         except (KeyError, ValueError):
             due = task.get("due", "")
-        self._field("Due", due)
-        self._field("List", task.get("list"))
-        self._field("Notes", task.get("notes") or "None", selectable=True)
+        self._field("due", due)
+        self._field("list", task.get("list"))
+        self._field("notes", task.get("notes"), selectable=True)
         for u in gcal.find_urls(task.get("notes")):
             self._link(u, u)
         row = Gtk.Box(spacing=8)
         row.set_margin_top(8)
         row.append(self._check_button(task))
-        row.append(label("Done" if task.get("done") else "Not done", "ycal-small"))
+        row.append(label("done" if task.get("done") else "not done", "ycal-small"))
         self.detail_box.append(row)
         if task.get("link"):
-            self._footer_button("Open in Google Tasks", lambda: self.open_link(task["link"]))
+            self._footer_button("open in google tasks", lambda: self.open_link(task["link"]))
 
-    # actions
 
     def toggle_task(self, task, btn):
         new_done = not task.get("done")
         btn.set_sensitive(False)
-        btn.add_css_class("ycal-busy")
 
         def done(err):
             if err:
-                btn.remove_css_class("ycal-busy")
                 btn.set_sensitive(True)
                 self.cache["error"] = err.as_dict()
                 self._render_status()
@@ -525,27 +504,30 @@ class Popup(Gtk.ApplicationWindow):
 
     def _render_status(self):
         lbl = self.status_label
+        lbl.set_tooltip_text(None)
         lbl.remove_css_class("ycal-error")
         self.action_btn.set_visible(False)
         err = self.cache.get("error")
         if not os.path.exists(gcal.CREDENTIALS_FILE):
             lbl.add_css_class("ycal-error")
-            lbl.set_text(f"Missing {gcal.short_path(gcal.CREDENTIALS_FILE)}")
-            self._action("Google Cloud Console", "console")
+            lbl.set_text("calendar not configured")
+            lbl.set_tooltip_text(gcal.short_path(gcal.CREDENTIALS_FILE))
+            self._action("set up calendar", "console")
         elif not os.path.exists(gcal.TOKEN_FILE):
-            lbl.set_text("Not signed in.")
-            self._action("Sign in", "login")
+            lbl.set_text("not signed in.")
+            self._action("sign in", "login")
         elif err:
             lbl.add_css_class("ycal-error")
-            lbl.set_text(err.get("message", "Sync failed.") + (f" ({err['at']})" if err.get("at") else ""))
+            lbl.set_text(err.get("message", "sync failed.") + (f" ({err['at']})" if err.get("at") else ""))
             if err.get("kind") == "reauth":
-                self._action("Sign in again", "login")
+                self._action("sign in again", "login")
         else:
             synced = self.cache.get("synced_at")
-            text = f"Synced {gcal.parse_dt(synced):%H:%M}" if synced else "Not synced yet"
+            text = f"synced {gcal.parse_dt(synced):%H:%M}" if synced else "not synced yet"
             if warnings := self.cache.get("warnings"):
                 lbl.add_css_class("ycal-error")
-                text = "\n".join([text, *warnings[:3]])
+                text = "partial sync"
+                lbl.set_tooltip_text("\n".join(warnings[:3]))
             lbl.set_text(text)
 
     def _action(self, text, kind):
@@ -560,7 +542,7 @@ class Popup(Gtk.ApplicationWindow):
             self.open_link("https://console.cloud.google.com/apis/credentials")
             return
         self.action_btn.set_sensitive(False)
-        self.action_btn.get_child().set_text("Waiting for browser")
+        self.action_btn.get_child().set_text("waiting for browser")
 
         def done(err):
             self.cache["error"] = err.as_dict() if err else None
@@ -570,10 +552,6 @@ class Popup(Gtk.ApplicationWindow):
                 self.sync()
 
         self._in_background(gcal.login, done)
-
-    def _set_busy(self, busy):
-        self.sync_btn.set_sensitive(not busy)
-        (self.sync_btn.add_css_class if busy else self.sync_btn.remove_css_class)("ycal-busy")
 
     def _add_event(self):
         d = self.selected
@@ -586,7 +564,7 @@ class Popup(Gtk.ApplicationWindow):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Google Calendar popup for Sway and Waybar")
+    parser = argparse.ArgumentParser(description="google calendar popup for sway and waybar")
     parser.add_argument("--show", action="store_true", help="show the popup on start")
     args = parser.parse_args()
 

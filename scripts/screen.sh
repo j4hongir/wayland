@@ -3,6 +3,8 @@
 #
 # usage:
 #   screen.sh        capture area → save png + txt sidecar → notify
+#   screen.sh --window  click a visible Sway window → save its own image
+#   screen.sh --full    capture all outputs immediately → save png
 #   screen.sh --ocr  capture area → ocr → clipboard (no file)
 #
 # env:
@@ -11,13 +13,18 @@
 #   EDITOR_APP       image editor     (default: swappy → gimp → xdg-open)
 
 set -euo pipefail
+umask 077
 
 SCREENSHOT_DIR="${SCREENSHOT_DIR:-$HOME/Pictures/screens}"
 OCR_LANG="${OCR_LANG:-rus+eng}"
 SLURP_ARGS=(-d -b 1B1F2866 -c 89b4faff -w 1)
 GRIM_ARGS=(-t png -l 3)
 
-die()  { notify-send "screen.sh" "$1" -i dialog-error -t 4000; exit 1; }
+die() {
+    printf 'screen.sh: %s\n' "$1" >&2
+    notify-send "screen.sh" "$1" -i dialog-error -t 4000 || :
+    exit 1
+}
 need() { for cmd in "$@"; do command -v "$cmd" &>/dev/null || die "missing: $cmd"; done; }
 
 open_folder() {
@@ -72,38 +79,55 @@ save_sidecar() {
     run_ocr "$1" > "${1%.png}.txt" 2>/dev/null || true
 }
 
-need grim slurp wl-copy notify-send
+mode=${1:---area}
+(( $# <= 1 )) || die "usage: screen.sh [--area|--window|--full|--ocr]"
+need grim wl-copy notify-send
+capture_args=()
+case "$mode" in
+    --window)
+        need swaymsg jq slurp
+        # The rect is only for hit-testing. grim captures the window itself by ID,
+        # not the pixels at those coordinates (which may include other windows).
+        boxes=$(swaymsg -r -t get_tree | jq -r '
+            recurse(.floating_nodes[]?, .nodes[]?)
+            | select(.visible == true and (.foreign_toplevel_identifier // "") != "")
+            | select(.rect.width > 0 and .rect.height > 0)
+            | "\(.rect.x),\(.rect.y) \(.rect.width)x\(.rect.height) \(.foreign_toplevel_identifier)"
+        ') || die "could not read Sway windows"
+        [[ -n "$boxes" ]] || die "нет видимых окон для снимка"
+        target=$(slurp "${SLURP_ARGS[@]}" -r -f '%l' <<< "$boxes") || exit 0
+        [[ -n "$target" ]] || exit 0
+        capture_args=(-T "$target")
+        ;;
+    --full) ;; # No selector or geometry: grim captures the whole desktop.
+    --area|--ocr)
+        need slurp
+        if [[ "$mode" == --ocr ]]; then need tesseract; fi
+        raw=$(slurp "${SLURP_ARGS[@]}") || exit 0
+        [[ -n "$raw" ]] || exit 0
+        capture_args=(-g "$(trim_geometry "$raw")")
+        ;;
+    *) die "usage: screen.sh [--area|--window|--full|--ocr]" ;;
+esac
 
-# --ocr: region select → clipboard, no file written
-if [[ "${1:-}" == "--ocr" ]]; then
-    need tesseract
+if [[ "$mode" == --ocr ]]; then
+    FILEPATH=$(mktemp "${TMPDIR:-/tmp}/ocr-XXXXXX.png")
+else
+    mkdir -p -- "$SCREENSHOT_DIR"
+    FILEPATH=$(mktemp -- "$SCREENSHOT_DIR/screenshot-$(date +'%Y-%m-%d-%H%M%S')-XXXXXX.png")
+fi
+trap 'rm -f -- "$FILEPATH"' EXIT
+grim "${GRIM_ARGS[@]}" "${capture_args[@]}" "$FILEPATH" || die "capture failed"
+[[ -s "$FILEPATH" ]] || die "empty capture"
 
-    RAW=$(slurp "${SLURP_ARGS[@]}" 2>/dev/null) || exit 0
-    [[ -z "$RAW" ]] && exit 0
-
-    TMPFILE=$(mktemp /tmp/ocr-XXXXXX.png)
-    trap 'rm -f "$TMPFILE"' EXIT
-
-    grim "${GRIM_ARGS[@]}" -g "$(trim_geometry "$RAW")" "$TMPFILE" 2>/dev/null
-    [[ -s "$TMPFILE" ]] || die "ocr: capture failed"
-
-    ocr_to_clipboard "$TMPFILE"
+if [[ "$mode" == --ocr ]]; then
+    ocr_to_clipboard "$FILEPATH"
     exit 0
 fi
-
-# default: capture → png + txt sidecar → clipboard → notify
-mkdir -p "$SCREENSHOT_DIR"
-FILENAME="screenshot-$(date +'%Y-%m-%d-%H%M%S').png"
-FILEPATH="$SCREENSHOT_DIR/$FILENAME"
-
-RAW=$(slurp "${SLURP_ARGS[@]}" 2>/dev/null) || exit 0
-[[ -z "$RAW" ]] && exit 0
-
-grim "${GRIM_ARGS[@]}" -g "$(trim_geometry "$RAW")" "$FILEPATH" 2>/dev/null
-[[ -s "$FILEPATH" ]] || { rm -f "$FILEPATH"; die "capture failed"; }
-
-wl-copy < "$FILEPATH"
-{ wl-paste | cliphist store; } 2>/dev/null || true
+trap - EXIT
+FILENAME=${FILEPATH##*/}
+# Sway already feeds image/png clipboard changes to cliphist.
+wl-copy --type image/png < "$FILEPATH" || notify-send "screen.sh" "PNG сохранён, но не скопирован"
 
 # sidecar in background — does not delay the notification
 command -v tesseract &>/dev/null && { save_sidecar "$FILEPATH" & disown; }

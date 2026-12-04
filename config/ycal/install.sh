@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Install ycal into ~/.config/ycal and enable ycal.service. Safe to re-run.
-#   install.sh          install or update
-#   install.sh --check  check dependencies only
 set -euo pipefail
 
 src="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -9,7 +6,7 @@ dest="${XDG_CONFIG_HOME:-$HOME/.config}/ycal"
 secrets="${XDG_CONFIG_HOME:-$HOME/.config}/waybar-ycal"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/waybar-ycal"
 unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/ycal.service"
-files=(popup.py gcal.py theme.py toggle.sh install.sh LICENSE)
+files=(popup.py gcal.py style.css toggle.sh install.sh LICENSE)
 
 say() { printf ':: %s\n' "$*"; }
 
@@ -32,14 +29,11 @@ if ((${#missing[@]})); then
     say "install with: sudo pacman -S --needed ${missing[*]}"
     exit 1
 fi
-# no grep -q: with pipefail it can kill fc-list with SIGPIPE
 fc-list 2>/dev/null | grep -F "MartianMono NFP Cond" >/dev/null || say "font MartianMono NFP Cond not found, using fallback"
 say "dependencies ok"
 [[ ${1:-} == --check ]] && exit 0
 
 if [[ $src != "$(mkdir -p "$dest" && cd "$dest" && pwd)" ]]; then
-    rm -rf "$dest"
-    mkdir -p "$dest"
     for f in "${files[@]}"; do
         install -m 644 "$src/$f" "$dest/$f"
     done
@@ -84,5 +78,5 @@ if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
     say "restarted ycal.service"
 fi
 
-[[ -f $secrets/credentials.json ]] || say "place OAuth client credentials at $secrets/credentials.json"
+[[ -f $secrets/credentials.json ]] || say "place oauth client credentials at $secrets/credentials.json"
 say "done"

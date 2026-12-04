@@ -1,0 +1,44 @@
+#recall, #recall decoration {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+}
+#recall-panel {
+    background: #303536;
+    color: #d4be98;
+    border: 2px solid #7c7064;
+    border-radius: 8px;
+    padding: 8px;
+    font-family: "MartianMono Nerd Font Propo", "MartianMono NFP Cond", monospace;
+    font-size: 16px;
+    font-weight: 800;
+}
+#recall-panel entry {
+    background: #303536;
+    color: #d4be98;
+    border: 2px solid #7c7064;
+    border-radius: 6px;
+    box-shadow: none;
+    padding: 6px 12px;
+    min-height: 28px;
+    caret-color: #fabd2f;
+    font: inherit;
+}
+#recall-panel entry:focus { border-color: #fabd2f; }
+#recall-panel entry selection { background: #7c7064; color: #fbf1c7; }
+#recall-panel scrolledwindow, #recall-panel .view {
+    background: #303536;
+    color: #d4be98;
+    border: 0;
+    box-shadow: none;
+}
+#recall-panel .view:selected {
+    background: #3c3836;
+    color: #fbf1c7;
+    border-radius: 6px;
+}
+#recall-panel label {
+    color: #d4be98;
+    padding: 4px 10px;
+    font: inherit;
+}
